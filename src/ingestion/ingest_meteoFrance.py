@@ -91,6 +91,7 @@ def main(dep,period,bucket_name,project):
     finally:
         
         local_path.unlink(missing_ok=True)
+        logger.info('Fichier temporaire supprimé')
     
 
 
