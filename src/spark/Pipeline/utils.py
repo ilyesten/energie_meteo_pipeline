@@ -10,3 +10,32 @@ def configurer_spark():
     .config('spark.hadoop.fs.AbstractFileSystem.gs.impl','com.google.cloud.hadoop.fs.gcs.GoogleHadoopFS').config('spark.hadoop.fs.gs.auth.type',"APPLICATION_DEFAULT")\
     .config("spark.sql.session.timeZone","UTC").config('spark.sql.sources.partitionOverwriteMode','dynamic').getOrCreate()
     return spark
+
+
+
+
+def moisCalc(date : str):
+    date = date.split('-')
+    mois = date[1]
+    
+
+    annee = int(date[0])
+    mois = int(mois)
+    if mois == 12:
+        mois = 1
+        annee+=1
+
+    else:
+        mois+=1
+
+    moisfin = f"{annee}-{mois:02d}"
+    
+    return moisfin
+
+
+
+def extr_year_month(debut_mois):
+    split_mois = debut_mois.split('-')
+    year = split_mois[0]
+    month = split_mois[1]
+    return year,month
