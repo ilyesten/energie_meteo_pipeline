@@ -61,6 +61,7 @@ def loadurl(url,debutMois,region,dataset):
 
     local_path = (dossier_temp)/(f"{region}_{dataset}_{debutMois}.csv")
     nbpage = 1
+    cpt_nb_ligne = 0
     with open (local_path,'wb') as f:
         while url :
 
@@ -71,6 +72,8 @@ def loadurl(url,debutMois,region,dataset):
                     if ligne :
                         if (nbpage==1) or (i>0):
                                 f.write(ligne + b'\n')
+                        if i>0 :
+                            cpt_nb_ligne+=1
 
                         
             params = None
@@ -82,7 +85,7 @@ def loadurl(url,debutMois,region,dataset):
             logger.info("écriture de la page numéro %s ",nbpage,)
             
             nbpage +=1
-    return local_path
+    return local_path,cpt_nb_ligne
         
 @click.command()
 @click.option('--debutmois',default="2026-01",help="Debut du mois")
@@ -110,12 +113,20 @@ def main(debutmois,dataset,region,bucket_name,project):
     bucket = google_storage(bucket_name,project)
     url = buildurl(dataset)
 
-    local_path = loadurl(url,debutmois,region,dataset)
+   
     
-    gcs_path = f"raw/enedis/{dataset}/year={year}/month={month}/{local_path.name}"
-    
+
+  
+
     try:
-        to_gcs(bucket,local_path,gcs_path)
+        local_path,cpt_nb_ligne = loadurl(url,debutmois,region,dataset)
+        gcs_path = f"raw/enedis/{dataset}/year={year}/month={month}/{local_path.name}"
+        if cpt_nb_ligne ==0:
+            logger.warning("Fichier lue vide,pour l'instant il n'y a pas de publication pour le mois %s :",debutmois)
+        else:
+            logger.info("nombre de lignes %s :", cpt_nb_ligne)
+            to_gcs(bucket,local_path,gcs_path)
+            logger.info("le fichier a été envoyé dans gcs %s : ",gcs_path)
         
     finally:
         local_path.unlink(missing_ok=True)
