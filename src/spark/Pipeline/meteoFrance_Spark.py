@@ -68,11 +68,20 @@ def control_nb_row(df_met_supNull,df_met_moyenneT):
 
 
 
+
 def colPartition(df_met_supNull):
     df_partionned = df_met_supNull.withColumn('department',f.substring('NUM_POSTE',1,2))\
                                     .withColumn('month',f.month('horodatage_utc'))\
                                     .withColumn('year',f.year('horodatage_utc'))
     return df_partionned
+
+def controler_departement( df_partionned,departement_attendu):
+    nb_diff = df_partionned.filter(f.col("department") != departement_attendu).count()
+    if nb_diff>0:
+        raise ValueError(f"Erreur d'exctraction de la valeur du département, la valeur attendu est {departement_attendu} qui est {nb_diff} fois ")
+    logger.info(f"La valeur département est valide avec {nb_diff}")
+    
+
 
 
 def writeParquet(df_partionned,bucket_name):
@@ -117,9 +126,8 @@ def main(department, bucket_name):
         controle_imputaton(df_met_supNull)
 
         control_nb_row(df_met_supNull,df_met_moyenneT)
-
         df_partionned = colPartition(df_met_supNull)
-
+        controler_departement(df_partionned,department)
         writeParquet(df_partionned,bucket_name)
 
         df_met_moyenneT.unpersist()
