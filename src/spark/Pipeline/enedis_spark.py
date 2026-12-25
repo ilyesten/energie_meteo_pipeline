@@ -19,7 +19,7 @@ CONFIG_SEGMENTS = {
         "plages": ["P3: Total ]36-250] kVA", "P7: Total > 250 kVA"],
         "colonnes_cle": ["date_heure", "code_region", "Profil", "secteur_act", "Plage_de_puissance_souscrite"],
         "colonnes_plus": [("Secteur activité","secteur_act")],
-        "libelle": 'supf36'
+        "libelle": 'sup36'
     },
 }
 
@@ -117,12 +117,12 @@ def ecrire(df_decalage,bucket_name):
     df_decalage.write.mode("overwrite").partitionBy('segment',"code_region","year","month").parquet(gcs_path)
 
 @click.command()
-@click.option("--debut_mois",default = "2025-10",help="debut du mois traité")
+@click.option("--debutmois",default = "2025-10",help="debut du mois traité")
 @click.option("--bucket-name",default = BUCKET_NAME,help="nom du bucket")
 @click.option("--segment",default = "conso-inf36-region" ,help="le segment (>36 ou <36) du dataset")
 
 
-def main(debut_mois,bucket_name,segment):
+def main(debutmois,bucket_name,segment):
     
     logging.basicConfig(level=logging.INFO,
                                             format= "%(asctime)s [%(levelname)s] %(message)s",
@@ -138,7 +138,7 @@ def main(debut_mois,bucket_name,segment):
     logger.info('Spark est configuré')
     config = CONFIG_SEGMENTS[segment]
     try:
-        df_raw = lecture(spark,debut_mois,bucket_name,segment)
+        df_raw = lecture(spark,debutmois,bucket_name,segment)
         logger.info("Lecture terminée")
         df_cast = cast(df_raw,config)
 
@@ -152,7 +152,7 @@ def main(debut_mois,bucket_name,segment):
         df_segment = ajouter_segment(df_converti,config)
 
         df_decalage = partitionner_decaler(df_segment)
-        controle_final(df_decalage,debut_mois)
+        controle_final(df_decalage,debutmois)
 
         ecrire(df_decalage,bucket_name)
         logger.info("Ecriture des parquet terminée ")
