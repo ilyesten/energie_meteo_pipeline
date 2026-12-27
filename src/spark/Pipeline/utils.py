@@ -1,6 +1,7 @@
 from pyspark.sql import SparkSession, functions as f 
 import logging
 from config import CONNECTEUR 
+from datetime import datetime
 
 
 
@@ -8,7 +9,7 @@ from config import CONNECTEUR
 def configurer_spark():
     spark = SparkSession.builder.master('local[*]').appName('gcs').config('spark.jars',str(CONNECTEUR)).config('spark.hadoop.fs.gs.impl','com.google.cloud.hadoop.fs.gcs.GoogleHadoopFileSystem')\
     .config('spark.hadoop.fs.AbstractFileSystem.gs.impl','com.google.cloud.hadoop.fs.gcs.GoogleHadoopFS').config('spark.hadoop.fs.gs.auth.type',"APPLICATION_DEFAULT")\
-    .config("spark.sql.session.timeZone","UTC").config('spark.sql.sources.partitionOverwriteMode','dynamic').getOrCreate()
+    .config("spark.sql.session.timeZone","UTC").config('spark.sql.sources.partitionOverwriteMode','dynamic').config('spark.sql.shuffle.partitions', '8').getOrCreate()
     return spark
 
 
@@ -39,3 +40,11 @@ def extr_year_month(debut_mois):
     year = split_mois[0]
     month = split_mois[1]
     return year,month
+
+
+def calculer_nb_jour(debutmois,moisFin):
+    mois_actu = datetime.strptime(debutmois,"%Y-%m")
+    mois_suivant = datetime.strptime(moisFin,"%Y-%m")
+    nb_jour = mois_suivant - mois_actu
+    nb_jour = nb_jour.days
+    return nb_jour
