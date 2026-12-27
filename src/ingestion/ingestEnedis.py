@@ -117,10 +117,10 @@ def main(debutmois,dataset,region,bucket_name,project):
     
 
   
+    local_path,cpt_nb_ligne = loadurl(url,debutmois,region,dataset)
 
     try:
-        local_path,cpt_nb_ligne = loadurl(url,debutmois,region,dataset)
-        gcs_path = f"raw/enedis/{dataset}/year={year}/month={month}/{local_path.name}"
+        gcs_path = f"raw/enedis/{dataset}/region={region}/year={year}/month={month}/{local_path.name}"
         if cpt_nb_ligne ==0:
             logger.warning("Fichier lue vide,pour l'instant il n'y a pas de publication pour le mois %s :",debutmois)
         else:

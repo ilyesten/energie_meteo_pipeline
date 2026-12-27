@@ -26,10 +26,13 @@ CONFIG_SEGMENTS = {
 
 
 
-def lecture(spark,debut_mois,bucket_name,segment):
+def lecture(spark,debut_mois,bucket_name,segment,region):
     year,month = extr_year_month(debut_mois)
-    df_raw = spark.read.csv(f"gs://{bucket_name}/raw/enedis/{segment}/year={year}/month={month}",sep=',',header=True)
+    df_raw = spark.read.csv(f"gs://{bucket_name}/raw/enedis/{segment}/region={region}/year={year}/month={month}",sep=',',header=True)
     return df_raw
+
+
+
 
 
 def cast(df_raw,config):
@@ -46,6 +49,14 @@ def cast(df_raw,config):
                     *colonne_plus
                     )
     return df_cast
+
+def controler_region(df_cast,region):
+    df_cast = df_cast.withColumn('code_region',f.col('code_region').cast('string'))
+    nb_erreur_region = df_cast.filter((f.col('code_region')!=region)| (f.col('code_region').isNull()) ).count()
+    if nb_erreur_region >0:
+        raise ValueError(f"erreur d'identifiacation du code region, avec {nb_erreur_region} codes regions mauvais")
+    logger.info("le code région est valide")
+
 
 def controler_uniciter(df_cast,config):
     doublon = df_cast.groupBy(*config['colonnes_cle']).count().filter(f.col('count')>1)
@@ -120,9 +131,10 @@ def ecrire(df_decalage,bucket_name):
 @click.option("--debutmois",default = "2025-10",help="debut du mois traité")
 @click.option("--bucket-name",default = BUCKET_NAME,help="nom du bucket")
 @click.option("--segment",default = "conso-inf36-region" ,help="le segment (>36 ou <36) du dataset")
+@click.option("--region",default = "76" ,help="le code de la région")
 
 
-def main(debutmois,bucket_name,segment):
+def main(debutmois,bucket_name,segment,region):
     
     logging.basicConfig(level=logging.INFO,
                                             format= "%(asctime)s [%(levelname)s] %(message)s",
@@ -138,10 +150,11 @@ def main(debutmois,bucket_name,segment):
     logger.info('Spark est configuré')
     config = CONFIG_SEGMENTS[segment]
     try:
-        df_raw = lecture(spark,debutmois,bucket_name,segment)
+        df_raw = lecture(spark,debutmois,bucket_name,segment,region)
+        
         logger.info("Lecture terminée")
         df_cast = cast(df_raw,config)
-
+        controler_region(df_cast,region)
         controler_uniciter(df_cast,config)
 
         df_filtrer_plage = filtrer_plage(df_cast,config)

@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 def lecture(spark,region,bucket_name,debut_mois):
     year,month = extr_year_month(debut_mois)
     
-    df_raw = spark.read.csv(f"gs://{bucket_name}/raw/rte_regional/year={year}/month={month}",sep=';',header=True)
+    df_raw = spark.read.csv(f"gs://{bucket_name}/raw/rte_regional/region={region}/year={year}/month={month}",sep=';',header=True)
     return df_raw
 
 
@@ -152,7 +152,7 @@ def colPartition(df_final):
 
 
 def writeParquet(df_final,bucket_name):
-    chemin_gcs_process = f"gs://{bucket_name}/processed/rte_regional"
+    chemin_gcs_process = f"gs://{bucket_name}/processed/rte_regional/"
     df_final.write.mode('overwrite').partitionBy('code_insee_region','year','month').parquet(chemin_gcs_process)
     logger.info("parquet écrit dans %s ", chemin_gcs_process)
 

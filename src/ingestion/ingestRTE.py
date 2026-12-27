@@ -98,7 +98,7 @@ def main(moisdebut,region,bucket_name,project):
             ],)
     local_path = loadURL(moisdebut,region)
     bucket = google_storage(bucket_name,project)
-    gcs_path = f"raw/rte_regional/year={year}/month={month}/{local_path.name}"
+    gcs_path = f"raw/rte_regional/region={region}/year={year}/month={month}/{local_path.name}"
     try:
         to_gcs(bucket,local_path,gcs_path)
     finally:
