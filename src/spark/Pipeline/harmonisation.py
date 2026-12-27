@@ -91,8 +91,8 @@ def controler_nb_departements(df_meteo_moyenne_region,df_departements):
     nb_dep_attendu = df_departements.count()
     nb_erreur_dep = df_meteo_moyenne_region.filter(f.col("nb_departement") !=nb_dep_attendu).count()
     if nb_erreur_dep >0 :
-        raise ValueError(f"erreur sur le nombre de departement\n nombre de departement attendue : {nb_dep_attendu} \n nombre de departement actuels : {nb_erreur_dep}")
-    logger.info("controle de nombre de departement validé ")
+        raise ValueError(f"nombre d'heures avec des départements manquants")
+    logger.info("controle de nombre de departement validé avex le nb de DEPARTEMENT QUI EST DE %s :  ",nb_dep_attendu)
 
 
 
@@ -185,6 +185,9 @@ def main(region,bucket_name,debutmois):
 
         df_meteo_moyenne_region = moyenne_par_region_meteo(df_meteo_moyenne_departement)
         logger.info("Les moyennes sont définies")
+        controler_nb_departements(df_meteo_moyenne_region,df_departements)
+
+
         df_joined_meteo_rte_enedis = joindre_sources(df_meteo_moyenne_region,df_enedis_moyenne,df_rte_conso_mean)
         logger.info("jointure de toute les sources définies")
         df_joined_meteo_rte_enedis.cache()

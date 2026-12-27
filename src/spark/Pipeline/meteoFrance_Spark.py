@@ -71,7 +71,6 @@ def control_nb_row(df_met_supNull,df_met_moyenneT):
 
 def colPartition(df_met_supNull):
     df_partionned = df_met_supNull.withColumn('department',f.substring('NUM_POSTE',1,2))\
-                                    .withColumn('month',f.month('horodatage_utc'))\
                                     .withColumn('year',f.year('horodatage_utc'))
     return df_partionned
 
@@ -86,7 +85,7 @@ def controler_departement( df_partionned,departement_attendu):
 
 def writeParquet(df_partionned,bucket_name):
     chemin_gcs_process = f"gs://{bucket_name}/processed/meteo"
-    df_partionned.write.mode('overwrite').partitionBy('department','year','month').parquet(chemin_gcs_process)
+    df_partionned.write.mode('overwrite').partitionBy('department','year').parquet(chemin_gcs_process)
     logger.info("parquet écrit dans %s ", chemin_gcs_process)
 
 
