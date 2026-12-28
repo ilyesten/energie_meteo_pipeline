@@ -6,6 +6,7 @@ import click
 logger = logging.getLogger('_main_')
 NB_HEURES_JOUR = 24
 COG_PATH = "gs://energie-meteo-510513/raw/cog/2026/v_departement_2026.csv"
+SEUIL_RATIO_KO = 0.05
 
 def lecture(dataset,spark,bucket_name):
     df = spark.read.parquet(f"gs://{bucket_name}/processed/{dataset}")
@@ -122,9 +123,17 @@ def controle_finale(df_joined_meteo_rte_enedis,debutmois):
                                                
                                                )
     erreurs = df_agrega.first().asDict()
-    if any(c >0 for c in erreurs.values()):
-        raise ValueError(f" ERREUR DE COLONNE NULLES{erreurs} ")  
-    logger.info("aucune erreur des colonnes notifé")
+    nb_ratio_ko = erreurs.pop("nb_ratio_ko")
+
+    if any(c > 0 for c in erreurs.values()):
+        raise ValueError(f"contrôles qualité en échec : {erreurs}")
+    logger.info("aucune valeur nulle ni demi-heure manquante")
+
+    part_ratio_ko = nb_ratio_ko / nb_ligne
+    if part_ratio_ko > SEUIL_RATIO_KO:
+        raise ValueError(f"Enedis dépasse RTE sur {nb_ratio_ko} heures ({part_ratio_ko:.1%} du mois)")
+    if nb_ratio_ko > 0:
+        logger.warning("Enedis dépasse RTE sur %s heures (%.1f %% du mois)", nb_ratio_ko, part_ratio_ko * 100)
 
 
 def colPartition(df_joined_meteo_rte_enedis):
