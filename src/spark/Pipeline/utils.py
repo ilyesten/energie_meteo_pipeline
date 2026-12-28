@@ -6,13 +6,17 @@ from datetime import datetime
 
 
 
-def configurer_spark():
-    spark = SparkSession.builder.master('local[*]').appName('gcs').config('spark.jars',str(CONNECTEUR)).config('spark.hadoop.fs.gs.impl','com.google.cloud.hadoop.fs.gcs.GoogleHadoopFileSystem')\
-    .config('spark.hadoop.fs.AbstractFileSystem.gs.impl','com.google.cloud.hadoop.fs.gcs.GoogleHadoopFS').config('spark.hadoop.fs.gs.auth.type',"APPLICATION_DEFAULT")\
-    .config("spark.sql.session.timeZone","UTC").config('spark.sql.sources.partitionOverwriteMode','dynamic').config('spark.sql.shuffle.partitions', '8').getOrCreate()
+
+def configurer_spark(env= "local"):
+    builder = SparkSession.builder.appName('energie_meteo')\
+    .config("spark.sql.session.timeZone","UTC").config('spark.sql.sources.partitionOverwriteMode','dynamic').config('spark.sql.shuffle.partitions', '8')
+    if env =="local":
+        builder = builder.config('spark.jars',str(CONNECTEUR)).master('local[*]').config('spark.hadoop.fs.gs.impl','com.google.cloud.hadoop.fs.gcs.GoogleHadoopFileSystem')\
+                                .config('spark.hadoop.fs.AbstractFileSystem.gs.impl','com.google.cloud.hadoop.fs.gcs.GoogleHadoopFS')\
+                                    .config('spark.hadoop.fs.gs.auth.type',"APPLICATION_DEFAULT")
+
+    spark = builder.getOrCreate()
     return spark
-
-
 
 
 def moisCalc(date : str):

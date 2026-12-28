@@ -163,17 +163,19 @@ def writeParquet(df_final,bucket_name):
 @click.option('--region',default = "76",help="code de region ")
 @click.option('--bucket-name',default = BUCKET_NAME,help = "le nom du bucket")
 @click.option('--debut-mois',default = "2025-10",help = "le debut du mois")
+@click.option("--env",type=click.Choice(['local','cloud']),default='local',help="l'environnmemnt en local ou en cloud")
 
 
-def main(region,bucket_name,debut_mois):
+def main(region,bucket_name,debut_mois,env):
+    handlers =  None
+    if env =='local':
+         handlers = [logging.StreamHandler(),logging.FileHandler("RTE_Spark.log", encoding="utf-8"),]
+
     logging.basicConfig(level=logging.INFO,
                                         format= "%(asctime)s [%(levelname)s] %(message)s",
                                         datefmt="%Y-%m-%d %H:%M:%S",
-                                        handlers=[
-                            logging.StreamHandler(),
-                            logging.FileHandler("RTE_Spark.log", encoding="utf-8"),
-                        ],)
-    spark = configurer_spark()
+                                        handlers=handlers)
+    spark = configurer_spark(env)
     logger.info('Spark est configuré')
     try : 
         df_raw = lecture(spark,region,bucket_name,debut_mois)
