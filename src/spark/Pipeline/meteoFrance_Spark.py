@@ -90,46 +90,60 @@ def writeParquet(df_partionned,bucket_name):
 
 
 
+def traiter_departement(spark,department,bucket_name):
+    logger.info("traitement du departement %s :",department)
+     
+    df_raw = lecture(spark,department,bucket_name)
+
+
+    df_casted = cast_type(df_raw)
+
+
+    df_met_code = quality(df_casted)
+
+
+    df_met_moyenneT = immputation_temperature(df_met_code)
+    df_met_moyenneT.cache()
+
+
+    df_met_supNull = remove_T_null(df_met_moyenneT)
+
+    controle_imputaton(df_met_supNull)
+
+    control_nb_row(df_met_supNull,df_met_moyenneT)
+    df_partionned = colPartition(df_met_supNull)
+    controler_departement(df_partionned,department)
+    writeParquet(df_partionned,bucket_name)
+
+    df_met_moyenneT.unpersist()
 
 @click.command()
-@click.option('--department',default = "31",help="code du département des Postes de Méteo France")
+@click.option('--department',default = "31",help="liste  du ou des codes département des Postes de Méteo France")
 @click.option('--bucket-name',default = BUCKET_NAME,help = "le nom du bucket")
-def main(department, bucket_name): 
+@click.option("--env",type=click.Choice(["local","cloud"]),default="local",help="type d'environnement de l'execution")
+
+def main(department, bucket_name,env): 
+    handlers = None
+    if env == "local":
+        handlers = [logging.StreamHandler(),logging.FileHandler("MetoeFrance_Spark.log", encoding="utf-8"),]
     logging.basicConfig(level=logging.INFO,
                                     format= "%(asctime)s [%(levelname)s] %(message)s",
                                     datefmt="%Y-%m-%d %H:%M:%S",
-                                    handlers=[
-                        logging.StreamHandler(),
-                        logging.FileHandler("MetoeFrance_Spark.log", encoding="utf-8"),
-                    ],)
-    spark = configurer_spark()
+                                    handlers=handlers,)
+    spark = configurer_spark(env)
     logger.info('Spark est configuré')
-
+    liste_departement = department.split(',')
+    dep_echec = []
     try:
-
-        df_raw = lecture(spark,department,bucket_name)
-
-
-        df_casted = cast_type(df_raw)
-
-
-        df_met_code = quality(df_casted)
-
-
-        df_met_moyenneT = immputation_temperature(df_met_code)
-        df_met_moyenneT.cache()
-
-
-        df_met_supNull = remove_T_null(df_met_moyenneT)
-
-        controle_imputaton(df_met_supNull)
-
-        control_nb_row(df_met_supNull,df_met_moyenneT)
-        df_partionned = colPartition(df_met_supNull)
-        controler_departement(df_partionned,department)
-        writeParquet(df_partionned,bucket_name)
-
-        df_met_moyenneT.unpersist()
+        for dep in liste_departement:
+            try:
+                traiter_departement(spark,dep,bucket_name)
+            except Exception:
+                        logger.exception(f"le departement {dep} a provoqué une erreur, c'est un departement d'échec")
+                        dep_echec.append(dep)    
+        if len(dep_echec) > 0:
+                raise ValueError(f"les mois en échecs sont : {dep_echec}") 
+        
     finally:
         spark.stop()
 

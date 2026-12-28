@@ -1,7 +1,7 @@
 from pyspark.sql import SparkSession, functions as f , Window
 import logging
 from config import BUCKET_NAME
-from utils import configurer_spark,moisCalc,extr_year_month
+from utils import configurer_spark,moisCalc,extr_year_month,lister_mois
 import click
 from datetime import datetime
 
@@ -157,17 +157,33 @@ def writeParquet(df_final,bucket_name):
     logger.info("parquet écrit dans %s ", chemin_gcs_process)
 
 
+def traiter_mois(spark,region,bucket_name,debutmois):
+    logger.info("en cours, le traitement du mois suivant %s :",debutmois)
+    df_raw = lecture(spark,region,bucket_name,debutmois)
+    df_cast = cast(df_raw)
+    df_cast.cache()
+
+    df_clean = sup_ligne_fictive(df_cast)
+    controler_fictive(df_cast,df_clean)
+
+    df_final = interpoler(df_clean,spark,debutmois,region)
+    controle_finale(df_final,debutmois)
+    df_partionned = colPartition(df_final)
+    writeParquet(df_partionned,bucket_name)
+    df_cast.unpersist()
 
 
 @click.command()
 @click.option('--region',default = "76",help="code de region ")
 @click.option('--bucket-name',default = BUCKET_NAME,help = "le nom du bucket")
-@click.option('--debut-mois',default = "2025-10",help = "le debut du mois")
+@click.option('--debutmois',default = "2025-10",help = "le debut du mois")
 @click.option("--env",type=click.Choice(['local','cloud']),default='local',help="l'environnmemnt en local ou en cloud")
+@click.option("--finmois",default=None, help="le mois où se termine la periode d'analyse")
 
-
-def main(region,bucket_name,debut_mois,env):
+def main(region,bucket_name,debutmois,env,finmois):
     handlers =  None
+    if finmois is None:
+        finmois = debutmois
     if env =='local':
          handlers = [logging.StreamHandler(),logging.FileHandler("RTE_Spark.log", encoding="utf-8"),]
 
@@ -175,24 +191,22 @@ def main(region,bucket_name,debut_mois,env):
                                         format= "%(asctime)s [%(levelname)s] %(message)s",
                                         datefmt="%Y-%m-%d %H:%M:%S",
                                         handlers=handlers)
+    liste_mois = lister_mois(debutmois,finmois)
+    mois_en_echec = []
     spark = configurer_spark(env)
     logger.info('Spark est configuré')
+
     try : 
-        df_raw = lecture(spark,region,bucket_name,debut_mois)
-        df_cast = cast(df_raw)
-        df_cast.cache()
-
-        df_clean = sup_ligne_fictive(df_cast)
-        controler_fictive(df_cast,df_clean)
-
-        
-
-        df_final = interpoler(df_clean,spark,debut_mois,region)
-        controle_finale(df_final,debut_mois)
-        df_partionned = colPartition(df_final)
-        writeParquet(df_partionned,bucket_name)
+        for mois in liste_mois:
+            try:
+                traiter_mois(spark,region,bucket_name,mois)
+            except Exception:
+                logger.exception(f"le mois {mois} a provoqué une erreur, c'est un mois d'échec")
+                mois_en_echec.append(mois)
+        if len(mois_en_echec) > 0:
+            raise ValueError(f"les mois en échecs sont : {mois_en_echec}")
         logger.info("Les fichiers parquets ont été écrites")
-        df_cast.unpersist()
+        
     finally:
         spark.stop()
 

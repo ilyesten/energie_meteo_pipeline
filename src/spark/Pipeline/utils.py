@@ -52,3 +52,17 @@ def calculer_nb_jour(debutmois,moisFin):
     nb_jour = mois_suivant - mois_actu
     nb_jour = nb_jour.days
     return nb_jour
+
+
+
+def lister_mois(debutmois,finmois):
+    liste_mois = []
+    mois =debutmois
+    if finmois < debutmois:
+        raise ValueError("la date de début doit être inférieur ou égale à la date de fin")
+    while mois<=finmois:
+        liste_mois.append(mois)
+        mois = moisCalc(mois)
+
+    return liste_mois
+

@@ -1,7 +1,7 @@
 from pyspark.sql import SparkSession, functions as f 
 import logging
 from config import BUCKET_NAME
-from utils import configurer_spark,moisCalc,calculer_nb_jour
+from utils import configurer_spark,moisCalc,calculer_nb_jour,lister_mois
 import click
 logger = logging.getLogger('_main_')
 NB_HEURES_JOUR = 24
@@ -91,7 +91,7 @@ def controler_nb_departements(df_meteo_moyenne_region,df_departements):
     nb_dep_attendu = df_departements.count()
     nb_erreur_dep = df_meteo_moyenne_region.filter(f.col("nb_departement") !=nb_dep_attendu).count()
     if nb_erreur_dep >0 :
-        raise ValueError(f"nombre d'heures avec des départements manquants")
+        raise ValueError(f"nombre d'heures avec des départements manquants\n nombre d'heures en erreur : {nb_erreur_dep}\n nombre de départements attendu : {nb_dep_attendu}")
     logger.info("controle de nombre de departement validé avex le nb de DEPARTEMENT QUI EST DE %s :  ",nb_dep_attendu)
 
 
@@ -137,20 +137,75 @@ def ecrire_parquet(df_partionned,bucket_name):
     df_partionned.coalesce(1).write.mode('overwrite').partitionBy("code_region","year","month").parquet(path_gcs)
     logger.info(f"parquet écris dans {path_gcs}")
 
+
+def traiter_mois(df_join_dep_meteo,df_rte,df_enedis,df_departements,df_station_meteo,region,bucket_name,debutmois):
+    logger.info("traitement sur le mois %s sur la region %s",debutmois,region)
+    df_filtrer_mois_rte = filtrer_mois(df_rte,debutmois,"date_heure")
+    df_filtrer_mois_enedis = filtrer_mois(df_enedis,debutmois,"date_heure")
+    df_filtrer_mois_meteo = filtrer_mois(df_join_dep_meteo,debutmois,'horodatage_utc')
+    logger.info("filtrage sur le mois des sources terminé")
+
+    controler_demi_heures_enedis(df_filtrer_mois_enedis,debutmois,region)
+
+    df_trunc_date_rte = trunc_date_enedis_rte(df_filtrer_mois_rte)
+    df_trunc_date_enedis = trunc_date_enedis_rte(df_filtrer_mois_enedis)
+
+    df_rte_conso_mean =moyenne_rte(df_trunc_date_rte,region)
+
+    df_enedis_moyenne = moyenne_enedis(df_trunc_date_enedis,region)
+
+    df_meteo_moyenne_departement = moyenne_par_departement_meteo(df_station_meteo,df_filtrer_mois_meteo)
+
+    df_meteo_moyenne_region = moyenne_par_region_meteo(df_meteo_moyenne_departement)
+    logger.info("Les moyennes sont définies")
+    controler_nb_departements(df_meteo_moyenne_region,df_departements)
+
+
+    df_joined_meteo_rte_enedis = joindre_sources(df_meteo_moyenne_region,df_enedis_moyenne,df_rte_conso_mean)
+    logger.info("jointure de toute les sources définies")
+    df_joined_meteo_rte_enedis.cache()
+
+    controle_finale(df_joined_meteo_rte_enedis,debutmois)
+    logger.info("controle finale terminé")
+
+    df_partionned = colPartition(df_joined_meteo_rte_enedis)
+
+    ecrire_parquet(df_partionned,bucket_name)
+    logger.info("les parquets ont été écrites")
+    df_joined_meteo_rte_enedis.unpersist()
+
+
+
+
+
+
+
+
+
+
+
 @click.command()
 @click.option("--region",default="76",help="code de region")
 @click.option("--bucket-name",default=BUCKET_NAME,help="nom du bucket ")
 @click.option("--debutmois",default = "2026-01",help="debut du mois courant")
+@click.option("--env",type=click.Choice(['local','cloud']),default='local',help="l'environnmemnt en local ou en cloud")
+@click.option("--finmois",default=None, help="le mois où se termine la periode d'analyse")
 
-def main(region,bucket_name,debutmois):
+
+def main(region,bucket_name,debutmois,env,finmois):
+    handlers =  None
+    if finmois is None:
+        finmois = debutmois
+    if env =='local':
+            handlers = [logging.StreamHandler(),logging.FileHandler("harmonisation_Spark.log", encoding="utf-8"),]
+
     logging.basicConfig(level=logging.INFO,
                                         format= "%(asctime)s [%(levelname)s] %(message)s",
                                         datefmt="%Y-%m-%d %H:%M:%S",
-                                        handlers=[
-                            logging.StreamHandler(),
-                            logging.FileHandler("table_finale.log", encoding="utf-8"),
-                        ],)
-    spark = configurer_spark()
+                                        handlers=handlers)
+    liste_mois = lister_mois(debutmois,finmois)
+    mois_en_echec = []
+    spark = configurer_spark(env)
     logger.info('Spark est configuré')
 
     try:
@@ -159,47 +214,35 @@ def main(region,bucket_name,debutmois):
         df_enedis = lecture("enedis",spark,bucket_name)
         logger.info('lecture de toute les sources terminé')
         df_departements = lister_departements(spark,region)
+        
+       
+        
+
 
         df_join_dep_meteo = garder_departements_region(df_departements,df_meteo)
-
-
-        df_filtrer_mois_rte = filtrer_mois(df_rte,debutmois,"date_heure")
-        df_filtrer_mois_enedis = filtrer_mois(df_enedis,debutmois,"date_heure")
-        df_filtrer_mois_meteo = filtrer_mois(df_join_dep_meteo,debutmois,'horodatage_utc')
-        logger.info("filtrage sur le mois des sources terminé")
-
-        controler_demi_heures_enedis(df_filtrer_mois_enedis,debutmois,region)
-
-        df_trunc_date_rte = trunc_date_enedis_rte(df_filtrer_mois_rte)
-        df_trunc_date_enedis = trunc_date_enedis_rte(df_filtrer_mois_enedis)
-
+        df_join_dep_meteo.cache()
         df_station_meteo  = lister_stations_24h(df_join_dep_meteo)
+        
+        df_station_meteo.cache()
         controle_nb_station(df_station_meteo)
-        logger.info("controle de nb de stations")
 
-        df_rte_conso_mean =moyenne_rte(df_trunc_date_rte,region)
+        for mois in liste_mois:
+            try:
+                traiter_mois(df_join_dep_meteo,df_rte,df_enedis,df_departements,df_station_meteo,region,bucket_name,mois)
+            except Exception:
+                logger.exception(f"le mois {mois} a provoqué une erreur, c'est un mois d'échec")
+                mois_en_echec.append(mois)
+        if len(mois_en_echec) > 0:
+            raise ValueError(f"les mois en échecs sont : {mois_en_echec}")
+        logger.info("Les fichiers parquets ont été écrites")
+        df_join_dep_meteo.unpersist()
+        df_station_meteo.unpersist()
 
-        df_enedis_moyenne = moyenne_enedis(df_trunc_date_enedis,region)
-
-        df_meteo_moyenne_departement = moyenne_par_departement_meteo(df_station_meteo,df_filtrer_mois_meteo)
-
-        df_meteo_moyenne_region = moyenne_par_region_meteo(df_meteo_moyenne_departement)
-        logger.info("Les moyennes sont définies")
-        controler_nb_departements(df_meteo_moyenne_region,df_departements)
 
 
-        df_joined_meteo_rte_enedis = joindre_sources(df_meteo_moyenne_region,df_enedis_moyenne,df_rte_conso_mean)
-        logger.info("jointure de toute les sources définies")
-        df_joined_meteo_rte_enedis.cache()
 
-        controle_finale(df_joined_meteo_rte_enedis,debutmois)
-        logger.info("controle finale terminé")
+       
 
-        df_partionned = colPartition(df_joined_meteo_rte_enedis)
-
-        ecrire_parquet(df_partionned,bucket_name)
-        logger.info("les parquets ont été écrites")
-        df_joined_meteo_rte_enedis.unpersist()
 
     finally:
         spark.stop()

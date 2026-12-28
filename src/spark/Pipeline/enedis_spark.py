@@ -1,7 +1,7 @@
 from pyspark.sql import SparkSession, functions as f , Window
 import logging
 from config import BUCKET_NAME
-from utils import configurer_spark,moisCalc,extr_year_month
+from utils import configurer_spark,moisCalc,extr_year_month,lister_mois
 import click
 from datetime import datetime
 
@@ -127,47 +127,67 @@ def ecrire(df_decalage,bucket_name):
     gcs_path = f"gs://{bucket_name}/processed/enedis"
     df_decalage.write.mode("overwrite").partitionBy('segment',"code_region","year","month").parquet(gcs_path)
 
+def traiter_mois(spark,debutmois,bucket_name,segment,region):
+    config = CONFIG_SEGMENTS[segment]
+    logger.info("en cours, le traitement du mois suivant %s, pour la region %s, pour le segment %s",debutmois,region,segment)
+    df_raw = lecture(spark,debutmois,bucket_name,segment,region)
+            
+    logger.info("Lecture terminée")
+    df_cast = cast(df_raw,config)
+    df_cast.cache()
+    controler_region(df_cast,region)
+    controler_uniciter(df_cast,config)
+
+    df_filtrer_plage = filtrer_plage(df_cast,config)
+
+    df_aggrega = aggreger(df_filtrer_plage)
+
+    df_converti = converir(df_aggrega)
+    df_segment = ajouter_segment(df_converti,config)
+
+    df_decalage = partitionner_decaler(df_segment)
+    controle_final(df_decalage,debutmois)
+
+    ecrire(df_decalage,bucket_name)
+    df_cast.unpersist()
+
+
 @click.command()
 @click.option("--debutmois",default = "2025-10",help="debut du mois traité")
 @click.option("--bucket-name",default = BUCKET_NAME,help="nom du bucket")
 @click.option("--segment",default = "conso-inf36-region" ,help="le segment (>36 ou <36) du dataset")
 @click.option("--region",default = "76" ,help="le code de la région")
+@click.option("--finmois",default=None, help="le mois où se termine la periode d'analyse")
+@click.option("--env",type=click.Choice(['local','cloud']),default='local',help="l'environnmemnt en local ou en cloud")
 
 
-def main(debutmois,bucket_name,segment,region):
-    
+def main(debutmois,bucket_name,segment,region,env,finmois):
+    handlers =  None
+    if finmois is None:
+        finmois = debutmois
+    if env =='local':
+            handlers = [logging.StreamHandler(),logging.FileHandler("Enedis_Spark.log", encoding="utf-8"),]
+
     logging.basicConfig(level=logging.INFO,
-                                            format= "%(asctime)s [%(levelname)s] %(message)s",
-                                            datefmt="%Y-%m-%d %H:%M:%S",
-                                            handlers=[
-                                logging.StreamHandler(),
-                                logging.FileHandler("RTE_Spark.log", encoding="utf-8"),
-                            ],)
-       
-    
-    
-    spark = configurer_spark()
+                                        format= "%(asctime)s [%(levelname)s] %(message)s",
+                                        datefmt="%Y-%m-%d %H:%M:%S",
+                                        handlers=handlers)
+    liste_mois = lister_mois(debutmois,finmois)
+    mois_en_echec = []
+    spark = configurer_spark(env)
     logger.info('Spark est configuré')
-    config = CONFIG_SEGMENTS[segment]
+   
     try:
-        df_raw = lecture(spark,debutmois,bucket_name,segment,region)
-        
-        logger.info("Lecture terminée")
-        df_cast = cast(df_raw,config)
-        controler_region(df_cast,region)
-        controler_uniciter(df_cast,config)
+        for mois in liste_mois:
+            try:
+                traiter_mois(spark,mois,bucket_name,segment,region)
+            except Exception:
+                logger.exception(f"le mois {mois} a provoqué une erreur, c'est un mois d'échec")
+                mois_en_echec.append(mois)
 
-        df_filtrer_plage = filtrer_plage(df_cast,config)
 
-        df_aggrega = aggreger(df_filtrer_plage)
-
-        df_converti = converir(df_aggrega)
-        df_segment = ajouter_segment(df_converti,config)
-
-        df_decalage = partitionner_decaler(df_segment)
-        controle_final(df_decalage,debutmois)
-
-        ecrire(df_decalage,bucket_name)
+        if len(mois_en_echec) > 0:
+            raise ValueError(f"les mois en échecs sont : {mois_en_echec}")        
         logger.info("Ecriture des parquet terminée ")
     finally:
         spark.stop()
